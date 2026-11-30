@@ -219,15 +219,26 @@ def client_tag():
     else:
         result = aggregation_result[0]
 
-    # Como ya tenemos los totales de cada etiqueta,
-    # mediante Python me quedo con los 5 de arriba y los 5 de abajo
-    totales = result.get("totales_por_etiqueta", [])  # ya ordenado de mayor a menor
+    # Como ya tenemos los totales de cada etiqueta grabada,
+    # mediante Python me quedo con las 5 de arriba (las de abajo se calculan más adelante)
+    totales =result.get("totales_por_etiqueta", [])  # ya ordenado de mayor a menor
     # Recorremos ultimas_etiquetas y le añadimos el total
     totales_map = {item["tag"]: item["total"] for item in totales}
     for tag in result.get("ultimas_etiquetas", []):
         tag["total"] = totales_map.get(tag["tag"], 0)
 
     syllabus = Syllabus()
+
+    # 5 etiquetas menos grabadas: hay que partir de TODAS las etiquetas del syllabus,
+    # no solo de las que el usuario ya ha grabado, para que las de 0 audios aparezcan.
+    # Se barajan antes de ordenar (orden estable) para que, en caso de empate
+    # (p.ej. muchas a 0), no salgan siempre las mismas.
+    todas_etiquetas = [t for t in syllabus.distinct("tags", {}) if t]
+    random.shuffle(todas_etiquetas)
+    bottom_etiquetas = sorted(
+        ({"tag": t, "total": totales_map.get(t, 0)} for t in todas_etiquetas),
+        key=lambda x: x["total"],
+    )[:5]
     pipeline = [
         {"$unwind": {"path": "$tags"}},
         {"$group": {"_id": "$tags", "fecha": {"$last": "$fecha_creacion"}}},
@@ -290,7 +301,7 @@ def client_tag():
         total_audios=result.get("total_audios", [{}]),
         ultimas_etiquetas=result.get("ultimas_etiquetas", []),
         top_etiquetas=totales[:5],
-        bottom_etiquetas=totales[-5:][::-1],
+        bottom_etiquetas=bottom_etiquetas,
         total_fonemas=result.get("total_fonemas", [{}]),
         ultimos_fonemas=result.get("ultimos_fonemas", []),
         top_fonemas=result.get("top_fonemas", []),
